@@ -214,6 +214,25 @@ class TS3Client:
             logger.error(f"获取服务器信息失败: {e}")
             return None
 
+    def send_global_message(self, message: str) -> bool:
+        """向服务器发送全局消息
+
+        Args:
+            message: 消息内容
+
+        Returns:
+            是否发送成功
+        """
+        if not self._connection:
+            return False
+
+        try:
+            self._connection.send(f"gm msg={message}", timeout=self.timeout)
+            return True
+        except Exception as e:
+            logger.error(f"发送全局消息失败: {e}")
+            return False
+
     def get_server_status(self) -> ServerStatus | None:
         """获取完整的服务器状态
 

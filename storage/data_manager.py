@@ -41,6 +41,7 @@ class DataManager:
         # server_name -> {umo -> SubscriptionConfig}
         self.subscriptions: dict[str, dict[str, SubscriptionConfig]] = {}
         self.server_info: dict[str, ServerInfo] = {}  # server_name -> ServerInfo
+        self.default_alias: str = ""  # 默认服务器别名
 
         # 加载数据
         self.load()
@@ -79,10 +80,14 @@ class DataManager:
                                 else:
                                     self.subscriptions[server_name][umo] = SubConfigClass()
 
+                    # 加载默认别名
+                    self.default_alias = data.get("default_alias", "")
+
             except Exception as e:
                 logger.error(f"加载 TS3 数据失败: {e}")
                 self.subscriptions = {}
                 self.server_info = {}
+                self.default_alias = ""
 
     def save(self) -> None:
         """保存数据到文件"""
@@ -102,6 +107,7 @@ class DataManager:
                     "server_info": {
                         k: v.to_dict() for k, v in self.server_info.items()
                     },
+                    "default_alias": self.default_alias,
                 }
                 with open(self.data_file, "w", encoding="utf-8") as f:
                     json.dump(data, f, ensure_ascii=False, indent=2)
@@ -295,3 +301,39 @@ class DataManager:
         """获取总订阅数"""
         with self._lock:
             return sum(len(s) for s in self.subscriptions.values())
+
+    # ==================== 默认别名管理 ====================
+
+    def set_default_alias(self, alias: str) -> bool:
+        """设置默认服务器别名
+
+        Args:
+            alias: 服务器别名
+
+        Returns:
+            是否设置成功
+        """
+        with self._lock:
+            if alias and alias not in self.server_info:
+                return False
+            self.default_alias = alias
+            self.save()
+            return True
+
+    def get_default_alias(self) -> str:
+        """获取默认服务器别名"""
+        with self._lock:
+            return self.default_alias
+
+    def resolve_alias(self, alias: str | None) -> str | None:
+        """解析别名：如果为 None 则使用默认别名
+
+        Args:
+            alias: 指定的别名，None 表示使用默认别名
+
+        Returns:
+            解析后的别名，如果无默认别名且 alias 为 None 则返回 None
+        """
+        if alias is not None:
+            return alias
+        return self.default_alias or None

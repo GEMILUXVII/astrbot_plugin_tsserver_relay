@@ -177,19 +177,20 @@ class TS3Monitor:
                             except Exception as e:
                                 logger.error(f"离开回调出错: {e}", exc_info=True)
 
-                    # 检查是否需要推送状态
-                    status_interval_seconds = self.status_interval * 60
-                    if now - self._last_status_time >= status_interval_seconds:
-                        self._last_status_time = now
-                        logger.info(f"[{self.server_name}] 触发状态推送")
-                        if self.on_status_tick:
-                            try:
-                                # 复用现有连接获取状态
-                                status = self.client.get_server_status()
-                                if status:
-                                    self.on_status_tick(self.server_name, status)
-                            except Exception as e:
-                                logger.error(f"状态推送回调出错: {e}", exc_info=True)
+                    # 检查是否需要推送状态（status_interval <= 0 表示关闭推送）
+                    if self.status_interval > 0:
+                        status_interval_seconds = self.status_interval * 60
+                        if now - self._last_status_time >= status_interval_seconds:
+                            self._last_status_time = now
+                            logger.info(f"[{self.server_name}] 触发状态推送")
+                            if self.on_status_tick:
+                                try:
+                                    # 复用现有连接获取状态
+                                    status = self.client.get_server_status()
+                                    if status:
+                                        self.on_status_tick(self.server_name, status)
+                                except Exception as e:
+                                    logger.error(f"状态推送回调出错: {e}", exc_info=True)
 
                     # 重置重连计数
                     reconnect_attempts = 0

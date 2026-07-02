@@ -109,21 +109,24 @@ docker-compose restart
 | ------------------------------------------------------------- | ----------------- | ------------------------------------------------ |
 | `/ts add <别名> <主机> <用户名> <密码> [端口] [虚拟服务器ID]` | 添加服务器        | `/ts add myts 192.168.1.100 serveradmin pass123` |
 | `/ts del <别名>`                                              | 删除服务器        | `/ts del myts`                                   |
-| `/ts join <别名> [on/off]`                                    | 切换加入通知      | `/ts join myts off`                              |
-| `/ts leave <别名> [on/off]`                                   | 切换离开通知      | `/ts leave myts on`                              |
-| `/ts interval <别名> <分钟>`                                  | 设置状态推送间隔  | `/ts interval myts 30`                           |
-| `/ts atall <别名> [on/off]`                                   | 设置状态推送@全体 | `/ts atall myts on`                              |
-| `/ts restart [别名]`                                          | 重启监控          | `/ts restart myts`                               |
+| `/ts setdefault <别名>`                                       | 设置默认别名      | `/ts setdefault myts`                            |
+| `/ts join [别名] [on/off]`                                    | 切换加入通知      | `/ts join off` 或 `/ts join myts off`            |
+| `/ts leave [别名] [on/off]`                                   | 切换离开通知      | `/ts leave on` 或 `/ts leave myts off`           |
+| `/ts interval [别名] <分钟>`                                  | 设置状态推送间隔（0=关闭） | `/ts interval 30` 或 `/ts interval myts 30` |
+| `/ts atall [别名] [on/off]`                                   | 设置状态推送@全体 | `/ts atall on` 或 `/ts atall myts off`           |
+| `/ts restart [别名]`                                          | 重启监控          | `/ts restart` 或 `/ts restart myts`              |
+| `/ts say [别名] <消息>`                                        | 发送服务器全局消息 | `/ts say hello` 或 `/ts say myts hello`          |
 
 ### 普通用户命令
 
-| 命令                | 说明           | 示例              |
-| ------------------- | -------------- | ----------------- |
-| `/ts ls`            | 查看监控列表   | `/ts ls`          |
-| `/ts sub <别名>`    | 订阅服务器通知 | `/ts sub myts`    |
-| `/ts unsub <别名>`  | 取消订阅       | `/ts unsub myts`  |
-| `/ts mysub`         | 查看我的订阅   | `/ts mysub`       |
-| `/ts status [别名]` | 查看服务器状态 | `/ts status myts` |
+| 命令                 | 说明           | 示例                    |
+| -------------------- | -------------- | ----------------------- |
+| `/ts ls`             | 查看监控列表   | `/ts ls`                |
+| `/ts sub [别名]`     | 订阅服务器通知 | `/ts sub` 或 `/ts sub myts` |
+| `/ts unsub [别名]`   | 取消订阅       | `/ts unsub` 或 `/ts unsub myts` |
+| `/ts mysub`          | 查看我的订阅   | `/ts mysub`             |
+| `/ts status [别名]`  | 查看服务器状态 | `/ts status` 或 `/ts status myts` |
+| `/ts help`           | 显示帮助信息   | `/ts help`              |
 
 ## 使用示例
 
@@ -139,28 +142,38 @@ docker-compose restart
 /ts add myserver 192.168.1.100 serveradmin MyPassword123 10022 1
 ```
 
-### 用户订阅
+### 设置默认服务器（推荐）
+
+设置后，其他命令可以省略别名：
 
 ```
-/ts sub myserver
+/ts setdefault myserver
+```
+
+### 用户订阅
+
+设置默认别名后，可以省略别名：
+
+```
+/ts sub
 ```
 
 ### 关闭离开通知
 
 ```
-/ts leave myserver off
+/ts leave off
 ```
 
 ### 修改状态推送间隔
 
 ```
-/ts interval myserver 30
+/ts interval 30
 ```
 
 ### 查看服务器状态
 
 ```
-/ts status myserver
+/ts status
 ```
 
 ## 通知样例

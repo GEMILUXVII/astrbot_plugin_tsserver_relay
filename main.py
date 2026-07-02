@@ -254,6 +254,66 @@ class Main(star.Star):
         """TeamSpeak 服务器监控命令组"""
         pass
 
+    @ts.command("help")
+    async def ts_help(self, event: AstrMessageEvent):
+        """显示帮助信息"""
+        help_text = """# TeamSpeak 服务器监控插件
+
+## 管理员命令
+
+| 命令 | 说明 |
+|------|------|
+| /ts add 别名 主机 用户名 密码 | 添加服务器监控 |
+| /ts del 别名 | 删除服务器监控 |
+| /ts setdefault 别名 | 设置默认别名 |
+| /ts join 别名 on/off | 切换加入通知 |
+| /ts leave 别名 on/off | 切换离开通知 |
+| /ts interval 别名 分钟 | 设置状态推送间隔(0=关闭) |
+| /ts atall 别名 on/off | 设置状态推送@全体 |
+| /ts restart 别名 | 重启监控 |
+| /ts say 别名 消息 | 发送服务器全局消息 |
+
+## 用户命令
+
+| 命令 | 说明 |
+|------|------|
+| /ts ls | 查看监控列表 |
+| /ts sub 别名 | 订阅服务器通知 |
+| /ts unsub 别名 | 取消订阅 |
+| /ts mysub | 查看我的订阅 |
+| /ts status 别名 | 查看服务器状态 |
+| /ts help | 显示帮助信息 |
+
+> 提示：设置默认别名后，可以省略别名参数"""
+
+        image_url = await self.text_to_image(help_text)
+        if image_url:
+            yield event.image_result(image_url)
+        else:
+            yield event.plain_result("生成帮助图片失败")
+
+    @ts.command("setdefault")
+    @filter.permission_type(filter.PermissionType.ADMIN)
+    async def ts_setdefault(self, event: AstrMessageEvent, alias: str):
+        """设置默认服务器别名（管理员）
+
+        设置后，其他命令可以省略别名参数
+
+        Args:
+            alias: 服务器别名，设为空字符串取消默认
+        """
+        if alias and not self.data.has_server(alias):
+            yield event.plain_result(f"⚠️ 服务器 {alias} 不存在")
+            return
+
+        if self.data.set_default_alias(alias):
+            if alias:
+                yield event.plain_result(f"✅ 已设置默认服务器: {alias}")
+            else:
+                yield event.plain_result("✅ 已取消默认服务器设置")
+        else:
+            yield event.plain_result("❌ 设置失败")
+
     @ts.command("add")
     @filter.permission_type(filter.PermissionType.ADMIN)
     async def ts_add(
@@ -371,8 +431,21 @@ class Main(star.Star):
         yield event.plain_result("\n".join(lines))
 
     @ts.command("sub")
-    async def ts_sub(self, event: AstrMessageEvent, alias: str):
-        """订阅服务器通知"""
+    async def ts_sub(self, event: AstrMessageEvent, alias: str | None = None):
+        """订阅服务器通知
+
+        Args:
+            alias: 服务器别名，不填则使用默认别名
+        """
+        alias = self.data.resolve_alias(alias)
+        if not alias:
+            yield event.plain_result(
+                "⚠️ 请指定服务器别名\n"
+                "使用 /ts ls 查看可订阅的服务器\n"
+                "使用 /ts setdefault 设置默认别名"
+            )
+            return
+
         if not self.data.has_server(alias):
             yield event.plain_result(
                 f"⚠️ 服务器 {alias} 不存在\n"
@@ -395,8 +468,17 @@ class Main(star.Star):
         )
 
     @ts.command("unsub")
-    async def ts_unsub(self, event: AstrMessageEvent, alias: str):
-        """取消订阅服务器"""
+    async def ts_unsub(self, event: AstrMessageEvent, alias: str | None = None):
+        """取消订阅服务器
+
+        Args:
+            alias: 服务器别名，不填则使用默认别名
+        """
+        alias = self.data.resolve_alias(alias)
+        if not alias:
+            yield event.plain_result("⚠️ 请指定服务器别名")
+            return
+
         umo = event.unified_msg_origin
 
         if not self.data.unsubscribe(alias, umo):
@@ -440,14 +522,18 @@ class Main(star.Star):
         """查看服务器状态
 
         Args:
-            alias: 服务器别名，不填则显示所有服务器摘要
+            alias: 服务器别名，不填则使用默认别名，无默认则显示所有摘要
         """
         if not TS3_AVAILABLE:
             yield event.plain_result("⚠️ ts3 库未安装")
             return
 
+        # 如果没有指定别名，尝试使用默认别名
         if alias is None:
-            # 显示所有服务器摘要
+            alias = self.data.get_default_alias()
+
+        # 如果没有指定别名且没有默认别名，显示所有服务器摘要
+        if alias is None:
             total_servers = len(self.data.server_info)
             running = sum(1 for m in self.monitors.values() if m.running)
             total_subs = self.data.get_total_subscriptions()
@@ -493,13 +579,34 @@ class Main(star.Star):
 
     @ts.command("join")
     @filter.permission_type(filter.PermissionType.ADMIN)
-    async def ts_join(self, event: AstrMessageEvent, alias: str, enable: str = ""):
+    async def ts_join(self, event: AstrMessageEvent, alias_or_enable: str, enable: str = ""):
         """切换加入通知（管理员）
 
-        Args:
-            alias: 服务器别名
-            enable: on/off 或留空切换状态
+        用法:
+            /ts join [on/off]           - 使用默认别名
+            /ts join <别名> [on/off]    - 指定别名
         """
+        # 智能判断参数：如果第一个参数是 on/off，则当作 enable
+        if enable:
+            # 有两个参数，第一个是别名
+            alias = alias_or_enable
+        elif alias_or_enable.lower() in ("on", "off"):
+            # 第一个参数是 on/off，当作 enable，使用默认别名
+            enable = alias_or_enable
+            alias = self.data.get_default_alias()
+        else:
+            # 第一个参数不是 on/off，当作别名
+            alias = alias_or_enable
+            enable = ""
+
+        if not alias:
+            yield event.plain_result(
+                "⚠️ 请指定服务器别名\n"
+                "用法: /ts join <别名> [on/off]\n"
+                "或使用 /ts setdefault 设置默认别名"
+            )
+            return
+
         if not self.data.has_server(alias):
             yield event.plain_result(f"⚠️ 服务器 {alias} 不存在")
             return
@@ -523,13 +630,34 @@ class Main(star.Star):
 
     @ts.command("leave")
     @filter.permission_type(filter.PermissionType.ADMIN)
-    async def ts_leave(self, event: AstrMessageEvent, alias: str, enable: str = ""):
+    async def ts_leave(self, event: AstrMessageEvent, alias_or_enable: str, enable: str = ""):
         """切换离开通知（管理员）
 
-        Args:
-            alias: 服务器别名
-            enable: on/off 或留空切换状态
+        用法:
+            /ts leave [on/off]           - 使用默认别名
+            /ts leave <别名> [on/off]    - 指定别名
         """
+        # 智能判断参数：如果第一个参数是 on/off，则当作 enable
+        if enable:
+            # 有两个参数，第一个是别名
+            alias = alias_or_enable
+        elif alias_or_enable.lower() in ("on", "off"):
+            # 第一个参数是 on/off，当作 enable，使用默认别名
+            enable = alias_or_enable
+            alias = self.data.get_default_alias()
+        else:
+            # 第一个参数不是 on/off，当作别名
+            alias = alias_or_enable
+            enable = ""
+
+        if not alias:
+            yield event.plain_result(
+                "⚠️ 请指定服务器别名\n"
+                "用法: /ts leave <别名> [on/off]\n"
+                "或使用 /ts setdefault 设置默认别名"
+            )
+            return
+
         if not self.data.has_server(alias):
             yield event.plain_result(f"⚠️ 服务器 {alias} 不存在")
             return
@@ -553,19 +681,56 @@ class Main(star.Star):
 
     @ts.command("interval")
     @filter.permission_type(filter.PermissionType.ADMIN)
-    async def ts_interval(self, event: AstrMessageEvent, alias: str, minutes: int):
+    async def ts_interval(self, event: AstrMessageEvent, alias_or_minutes: str, minutes: int = 0):
         """设置状态推送间隔（管理员）
 
-        Args:
-            alias: 服务器别名
-            minutes: 推送间隔（分钟），最小 10 分钟
+        用法:
+            /ts interval <分钟>           - 使用默认别名
+            /ts interval <别名> <分钟>    - 指定别名
         """
+        # 智能判断参数：如果第一个参数是已知服务器别名，则当作别名
+        if minutes > 0:
+            # 有两个参数，第一个是别名
+            alias = alias_or_minutes
+        else:
+            # 只有一个参数，判断是否是别名
+            if self.data.has_server(alias_or_minutes):
+                # 是别名，但没有分钟数
+                yield event.plain_result("⚠️ 请指定推送间隔（分钟）")
+                return
+            # 不是别名，尝试当作数字
+            try:
+                minutes = int(alias_or_minutes)
+            except ValueError:
+                yield event.plain_result(
+                    "⚠️ 参数格式错误\n"
+                    "用法: /ts interval <分钟>\n"
+                    "或: /ts interval <别名> <分钟>"
+                )
+                return
+            alias = self.data.get_default_alias()
+
+        if not alias:
+            yield event.plain_result(
+                "⚠️ 请指定服务器别名\n"
+                "用法: /ts interval <别名> <分钟>\n"
+                "或使用 /ts setdefault 设置默认别名"
+            )
+            return
+
         if not self.data.has_server(alias):
             yield event.plain_result(f"⚠️ 服务器 {alias} 不存在")
             return
 
+        if minutes == 0:
+            self.data.update_server(alias, status_interval=0)
+            if alias in self.monitors:
+                self.monitors[alias].update_status_interval(0)
+            yield event.plain_result(f"✅ 服务器 {alias} 的状态推送已关闭")
+            return
+
         if minutes < 10:
-            yield event.plain_result("⚠️ 间隔最小为 10 分钟")
+            yield event.plain_result("⚠️ 间隔最小为 10 分钟（设为 0 可关闭推送）")
             return
 
         self.data.update_server(alias, status_interval=minutes)
@@ -608,13 +773,34 @@ class Main(star.Star):
 
     @ts.command("atall")
     @filter.permission_type(filter.PermissionType.ADMIN)
-    async def ts_atall(self, event: AstrMessageEvent, alias: str, enable: str = ""):
+    async def ts_atall(self, event: AstrMessageEvent, alias_or_enable: str, enable: str = ""):
         """切换状态推送时的 @全体（管理员）
 
-        Args:
-            alias: 服务器别名
-            enable: on/off 或留空切换状态
+        用法:
+            /ts atall [on/off]           - 使用默认别名
+            /ts atall <别名> [on/off]    - 指定别名
         """
+        # 智能判断参数：如果第一个参数是 on/off，则当作 enable
+        if enable:
+            # 有两个参数，第一个是别名
+            alias = alias_or_enable
+        elif alias_or_enable.lower() in ("on", "off"):
+            # 第一个参数是 on/off，当作 enable，使用默认别名
+            enable = alias_or_enable
+            alias = self.data.get_default_alias()
+        else:
+            # 第一个参数不是 on/off，当作别名
+            alias = alias_or_enable
+            enable = ""
+
+        if not alias:
+            yield event.plain_result(
+                "⚠️ 请指定服务器别名\n"
+                "用法: /ts atall <别名> [on/off]\n"
+                "或使用 /ts setdefault 设置默认别名"
+            )
+            return
+
         if not self.data.has_server(alias):
             yield event.plain_result(f"⚠️ 服务器 {alias} 不存在")
             return
@@ -635,3 +821,74 @@ class Main(star.Star):
         self.data.update_subscription_config(alias, umo, at_all=new_status)
         status_text = "开启" if new_status else "关闭"
         yield event.plain_result(f"✅ 服务器 {alias} 的状态推送 @全体 已{status_text}")
+
+    @ts.command("say")
+    @filter.permission_type(filter.PermissionType.ADMIN)
+    async def ts_say(self, event: AstrMessageEvent, alias_or_msg: str, message: str = ""):
+        """向服务器发送全局消息（管理员）
+
+        用法:
+            /ts say <消息>           - 使用默认别名
+            /ts say <别名> <消息>    - 指定别名
+        """
+        if not TS3_AVAILABLE:
+            yield event.plain_result("❌ ts3 库未安装，请先安装: pip install ts3")
+            return
+
+        # 智能判断参数：如果第一个参数是已知服务器别名，则当作别名；否则当作消息
+        if message:
+            # 有两个参数，第一个是别名
+            alias = alias_or_msg
+        else:
+            # 只有一个参数，判断是否是别名
+            if self.data.has_server(alias_or_msg):
+                # 是别名，但没有消息内容
+                yield event.plain_result("⚠️ 请输入消息内容")
+                return
+            # 不是别名，当作消息，使用默认别名
+            alias = self.data.get_default_alias()
+            message = alias_or_msg
+
+        if not alias:
+            yield event.plain_result(
+                "⚠️ 请指定服务器别名\n"
+                "用法: /ts say <别名> <消息>\n"
+                "或使用 /ts setdefault 设置默认别名"
+            )
+            return
+
+        if not self.data.has_server(alias):
+            yield event.plain_result(f"⚠️ 服务器 {alias} 不存在")
+            return
+
+        # 根据消息来源格式化消息
+        sender_name = event.get_sender_name() or "Unknown"
+        if event.is_private_chat():
+            formatted_message = f"[{sender_name}：{message}]"
+        else:
+            group = getattr(event.message_obj, "group", None)
+            group_name = getattr(group, "group_name", None) or "Unknown"
+            formatted_message = f"[{group_name}：{sender_name}：{message}]"
+
+        server_info = self.data.get_server(alias)
+        client = TS3Client(
+            host=server_info.host,
+            query_port=server_info.query_port,
+            query_user=server_info.query_user,
+            query_password=server_info.query_password,
+            virtual_server_id=server_info.virtual_server_id,
+        )
+
+        connected = await asyncio.to_thread(client.connect)
+        if not connected:
+            yield event.plain_result(f"❌ 无法连接到服务器 {alias}")
+            return
+
+        try:
+            success = await asyncio.to_thread(client.send_global_message, formatted_message)
+            if success:
+                yield event.plain_result(f"✅ 已向服务器 {alias} 发送消息")
+            else:
+                yield event.plain_result(f"❌ 发送消息失败")
+        finally:
+            await asyncio.to_thread(client.disconnect)
